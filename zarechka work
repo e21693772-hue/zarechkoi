@@ -1,0 +1,1253 @@
+
+-- ZARECHENSK RP HUB V7 | CYAN REDUX
+-- V6 + REDUX TAB + CUSTOM VISUALS
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local CoreGui = game:GetService("CoreGui")
+local Lighting = game:GetService("Lighting")
+
+local LP = Players.LocalPlayer
+local alive = true
+local connections = {}
+local espObjects = {}
+local currentPage = "ESP"
+
+if type(_G.ZR_HubUnload) == "function" then
+    pcall(_G.ZR_HubUnload)
+end
+
+local oldGui = CoreGui:FindFirstChild("ZarechenskHubV6")
+if oldGui then oldGui:Destroy() end
+
+local CYAN = Color3.fromRGB(0, 220, 255)
+local DARK = Color3.fromRGB(13, 17, 25)
+local PANEL = Color3.fromRGB(18, 25, 36)
+local BUTTON = Color3.fromRGB(25, 42, 55)
+
+local State = {
+    ESP = false,
+    Names = true,
+    Distance = true,
+    AimVisual = false,
+    ESPColor = CYAN,
+    FOV = 130,
+    SelectedCar = "Haval F7",
+    Measuring = false,
+    MeasureStart = nil,
+    Time60 = nil,
+    Time100 = nil,
+    AccelValue = 0
+}
+
+local CarNames = {
+    "Haval F7", "Hyundai Solaris", "Kia K5", "Kia Rio",
+    "Lada Largus", "Lada Niva", "Lada Priora", "Lada Vesta",
+    "Renault Logan", "Skoda Octavia New", "Skoda Rapid",
+    "Toyota Camry XV40", "UAZ Patriot New", "Vaz 2106",
+    "Vaz 2107", "Vaz 2114", "Volkswagen Multivan T6.1",
+    "Volkswagen Polo", "Volkswagen Touareg", "Ford Focus",
+    "Chevrolet Lacetti", "Lada Kalina", "Daewoo Matiz",
+    "Infiniti FX50", "Hyundai Creta", "Lexus LS460",
+    "Nissan Qashqai II", "Toyota RAV4", "Skoda Octavia III",
+    "ГАЗ-31029"
+}
+
+local CarStats = {}
+for _, name in ipairs(CarNames) do
+    CarStats[name] = {
+        Max = 0, Time60 = nil, Time100 = nil,
+        Accel = 0, Runs = 0
+    }
+end
+
+local function Connect(signal, callback)
+    local c = signal:Connect(callback)
+    table.insert(connections, c)
+    return c
+end
+
+local function New(class, props, parent)
+    local obj = Instance.new(class)
+    for k, v in pairs(props or {}) do
+        obj[k] = v
+    end
+    obj.Parent = parent
+    return obj
+end
+
+-- ORIGINAL LIGHTING BACKUP
+
+local OriginalLighting = {}
+for _, property in ipairs({
+    "ClockTime", "Brightness", "ExposureCompensation",
+    "Ambient", "OutdoorAmbient", "ColorShift_Top",
+    "ColorShift_Bottom", "FogColor", "FogStart",
+    "FogEnd", "GlobalShadows"
+}) do
+    OriginalLighting[property] = Lighting[property]
+end
+
+local ReduxEffects = {}
+local CustomRedux = {}
+local CurrentRedux = "ORIGINAL"
+
+local function Effect(className, name)
+    local obj = ReduxEffects[name]
+    if obj and obj.Parent then
+        return obj
+    end
+
+    obj = Lighting:FindFirstChild(name)
+    if obj and not obj:IsA(className) then
+        obj:Destroy()
+        obj = nil
+    end
+
+    if not obj then
+        obj = Instance.new(className)
+        obj.Name = name
+        obj.Parent = Lighting
+    end
+
+    ReduxEffects[name] = obj
+    return obj
+end
+
+local function GetReduxEffects()
+    return
+        Effect("BloomEffect", "ZR_Redux_Bloom"),
+        Effect("ColorCorrectionEffect", "ZR_Redux_Color"),
+        Effect("SunRaysEffect", "ZR_Redux_Sun"),
+        Effect("Atmosphere", "ZR_Redux_Atmosphere")
+end
+
+local ReduxPresets = {
+    ["GTA REDUX"] = {
+        time=15, brightness=2.2, exposure=0.1,
+        contrast=0.18, saturation=0.2, bloom=0.25,
+        rays=0.12, atmosphere=0.25, fog=100000,
+        shadows=true, tint=Color3.fromRGB(255,245,225)
+    },
+    ["NATURAL VISION"] = {
+        time=14, brightness=2.4, exposure=0.05,
+        contrast=0.08, saturation=0.12, bloom=0.12,
+        rays=0.08, atmosphere=0.2, fog=100000,
+        shadows=true, tint=Color3.fromRGB(255,250,235)
+    },
+    ["QUANTV STYLE"] = {
+        time=16, brightness=2, exposure=0.15,
+        contrast=0.25, saturation=0.28, bloom=0.3,
+        rays=0.18, atmosphere=0.2, fog=90000,
+        shadows=true, tint=Color3.fromRGB(255,235,210)
+    },
+    ["NVE STYLE"] = {
+        time=13, brightness=2.3, exposure=0.1,
+        contrast=0.12, saturation=0.18, bloom=0.18,
+        rays=0.15, atmosphere=0.2, fog=100000,
+        shadows=true, tint=Color3.fromRGB(225,240,255)
+    },
+    ["ULTRA REALISTIC"] = {
+        time=14, brightness=2.1, exposure=0,
+        contrast=0.12, saturation=0.08, bloom=0.08,
+        rays=0.1, atmosphere=0.15, fog=100000,
+        shadows=true, tint=Color3.fromRGB(255,255,245)
+    },
+    ["CINEMATIC"] = {
+        time=18, brightness=1.8, exposure=-0.1,
+        contrast=0.3, saturation=-0.05, bloom=0.2,
+        rays=0.1, atmosphere=0.3, fog=70000,
+        shadows=true, tint=Color3.fromRGB(255,220,190)
+    },
+    ["DARK NIGHT"] = {
+        time=1, brightness=0.7, exposure=-0.5,
+        contrast=0.3, saturation=-0.15, bloom=0.08,
+        rays=0, atmosphere=0.3, fog=50000,
+        shadows=true, tint=Color3.fromRGB(150,170,220)
+    },
+    ["BLUE NIGHT"] = {
+        time=0, brightness=0.8, exposure=-0.35,
+        contrast=0.25, saturation=0.1, bloom=0.15,
+        rays=0, atmosphere=0.25, fog=60000,
+        shadows=true, tint=Color3.fromRGB(100,160,255)
+    },
+    ["GOLDEN HOUR"] = {
+        time=17.5, brightness=2, exposure=0.15,
+        contrast=0.15, saturation=0.25, bloom=0.25,
+        rays=0.3, atmosphere=0.2, fog=100000,
+        shadows=true, tint=Color3.fromRGB(255,180,100)
+    },
+    ["CYBERPUNK"] = {
+        time=22, brightness=1.4, exposure=-0.1,
+        contrast=0.35, saturation=0.45, bloom=0.4,
+        rays=0.05, atmosphere=0.35, fog=45000,
+        shadows=true, tint=Color3.fromRGB(160,100,255)
+    },
+    ["BRIGHT SUMMER"] = {
+        time=13, brightness=3, exposure=0.25,
+        contrast=0.05, saturation=0.35, bloom=0.18,
+        rays=0.2, atmosphere=0.12, fog=100000,
+        shadows=true, tint=Color3.fromRGB(255,255,220)
+    },
+    ["CLEAN GRAPHICS"] = {
+        time=14, brightness=2, exposure=0,
+        contrast=0.05, saturation=0, bloom=0,
+        rays=0, atmosphere=0, fog=100000,
+        shadows=true, tint=Color3.fromRGB(255,255,255)
+    },
+    ["HIGH CONTRAST"] = {
+        time=15, brightness=2, exposure=0,
+        contrast=0.45, saturation=0.2, bloom=0.1,
+        rays=0.08, atmosphere=0.15, fog=100000,
+        shadows=true, tint=Color3.fromRGB(255,255,255)
+    },
+    ["SUNSET"] = {
+        time=18.5, brightness=1.9, exposure=0.1,
+        contrast=0.2, saturation=0.3, bloom=0.3,
+        rays=0.25, atmosphere=0.3, fog=80000,
+        shadows=true, tint=Color3.fromRGB(255,155,100)
+    }
+}
+
+local function ApplyRedux(data)
+    if not data then return false end
+
+    local bloom, color, rays, atmosphere = GetReduxEffects()
+
+    Lighting.ClockTime = math.clamp(data.time or 14, 0, 24)
+    Lighting.Brightness = math.clamp(data.brightness or 2, 0, 10)
+    Lighting.ExposureCompensation = math.clamp(data.exposure or 0, -5, 5)
+    Lighting.FogEnd = math.max(0, data.fog or 100000)
+    Lighting.GlobalShadows = data.shadows ~= false
+    Lighting.ColorShift_Top = data.tint or Color3.new(1,1,1)
+
+    color.Enabled = true
+    color.Contrast = math.clamp(data.contrast or 0, -1, 1)
+    color.Saturation = math.clamp(data.saturation or 0, -1, 1)
+    color.TintColor = data.tint or Color3.new(1,1,1)
+
+    bloom.Enabled = (data.bloom or 0) > 0
+    bloom.Intensity = math.clamp(data.bloom or 0, 0, 5)
+    bloom.Size = 32
+    bloom.Threshold = 1
+
+    rays.Enabled = (data.rays or 0) > 0
+    rays.Intensity = math.clamp(data.rays or 0, 0, 1)
+    rays.Spread = 0.8
+
+    atmosphere.Density = math.clamp(data.atmosphere or 0, 0, 1)
+    atmosphere.Offset = 0.1
+    atmosphere.Color = data.tint or Color3.new(1,1,1)
+    atmosphere.Decay = data.tint or Color3.new(1,1,1)
+    atmosphere.Haze = math.clamp((data.atmosphere or 0) * 10, 0, 10)
+
+    return true
+end
+
+local function ResetRedux()
+    for property, value in pairs(OriginalLighting) do
+        pcall(function()
+            Lighting[property] = value
+        end)
+    end
+
+    for _, effect in pairs(ReduxEffects) do
+        if effect and effect.Parent then
+            effect:Destroy()
+        end
+    end
+
+    table.clear(ReduxEffects)
+    CurrentRedux = "ORIGINAL"
+end
+
+local function SetRedux(name)
+    if name == "ORIGINAL" then
+        ResetRedux()
+        return true
+    end
+
+    local data = ReduxPresets[name] or CustomRedux[name]
+    if not data then return false end
+
+    if ApplyRedux(data) then
+        CurrentRedux = name
+        return true
+    end
+    return false
+end
+
+local function SaveCustomRedux(name)
+    name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then return false end
+
+    local bloom, color, rays, atmosphere = GetReduxEffects()
+
+    CustomRedux[name] = {
+        time=Lighting.ClockTime,
+        brightness=Lighting.Brightness,
+        exposure=Lighting.ExposureCompensation,
+        contrast=color.Contrast,
+        saturation=color.Saturation,
+        bloom=bloom.Intensity,
+        rays=rays.Intensity,
+        atmosphere=atmosphere.Density,
+        fog=Lighting.FogEnd,
+        shadows=Lighting.GlobalShadows,
+        tint=color.TintColor
+    }
+    return true
+end
+
+-- GUI
+
+local gui = New("ScreenGui", {
+    Name="ZarechenskHubV6",
+    ResetOnSpawn=false,
+    ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+}, CoreGui)
+
+local main = New("Frame", {
+    Size=UDim2.fromOffset(690,475),
+    Position=UDim2.new(0.5,-345,0.5,-237),
+    BackgroundColor3=DARK,
+    BorderSizePixel=0
+}, gui)
+New("UICorner",{CornerRadius=UDim.new(0,10)},main)
+New("UIStroke",{Color=Color3.fromRGB(0,190,220),Transparency=0.35},main)
+
+local top = New("Frame", {
+    Size=UDim2.new(1,0,0,48),
+    BackgroundColor3=PANEL,
+    BorderSizePixel=0
+},main)
+New("UICorner",{CornerRadius=UDim.new(0,10)},top)
+
+New("TextLabel",{
+    Size=UDim2.new(1,-190,1,0),
+    Position=UDim2.fromOffset(16,0),
+    BackgroundTransparency=1,
+    Text="ZARECHENSK RP | HUB V7",
+    TextColor3=CYAN,
+    Font=Enum.Font.GothamBold,
+    TextSize=17,
+    TextXAlignment=Enum.TextXAlignment.Left
+},top)
+
+local unloadButton = New("TextButton",{
+    Size=UDim2.fromOffset(92,30),
+    Position=UDim2.new(1,-140,0,9),
+    Text="UNLOAD",
+    TextSize=12,
+    Font=Enum.Font.GothamBold,
+    TextColor3=Color3.new(1,1,1),
+    BackgroundColor3=Color3.fromRGB(165,45,55),
+    BorderSizePixel=0
+},top)
+New("UICorner",{CornerRadius=UDim.new(0,6)},unloadButton)
+
+local hideButton = New("TextButton",{
+    Size=UDim2.fromOffset(30,30),
+    Position=UDim2.new(1,-39,0,9),
+    Text="—",
+    TextSize=18,
+    Font=Enum.Font.GothamBold,
+    TextColor3=Color3.new(1,1,1),
+    BackgroundColor3=Color3.fromRGB(45,65,80),
+    BorderSizePixel=0
+},top)
+New("UICorner",{CornerRadius=UDim.new(0,6)},hideButton)
+
+local sidebar = New("Frame",{
+    Position=UDim2.fromOffset(10,58),
+    Size=UDim2.new(0,145,1,-68),
+    BackgroundColor3=PANEL,
+    BorderSizePixel=0
+},main)
+New("UICorner",{CornerRadius=UDim.new(0,8)},sidebar)
+
+local content = New("ScrollingFrame",{
+    Position=UDim2.fromOffset(165,58),
+    Size=UDim2.new(1,-175,1,-68),
+    BackgroundColor3=Color3.fromRGB(17,22,32),
+    BorderSizePixel=0,
+    ScrollBarThickness=4,
+    ScrollBarImageColor3=Color3.fromRGB(0,190,220),
+    CanvasSize=UDim2.new()
+},main)
+New("UICorner",{CornerRadius=UDim.new(0,8)},content)
+
+local layout = New("UIListLayout",{
+    Padding=UDim.new(0,8),
+    SortOrder=Enum.SortOrder.LayoutOrder
+},content)
+
+New("UIPadding",{
+    PaddingTop=UDim.new(0,12),
+    PaddingLeft=UDim.new(0,12),
+    PaddingRight=UDim.new(0,12),
+    PaddingBottom=UDim.new(0,12)
+},content)
+
+Connect(layout:GetPropertyChangedSignal("AbsoluteContentSize"),function()
+    content.CanvasSize=UDim2.fromOffset(0,layout.AbsoluteContentSize.Y+25)
+end)
+
+local function ClearPage()
+    for _,v in ipairs(content:GetChildren()) do
+        if v:IsA("GuiObject") and v~=layout then
+            v:Destroy()
+        end
+    end
+end
+
+local function Section(txt)
+    New("TextLabel",{
+        Size=UDim2.new(1,-5,0,28),
+        BackgroundTransparency=1,
+        Text="  "..txt,
+        TextColor3=CYAN,
+        Font=Enum.Font.GothamBold,
+        TextSize=14,
+        TextXAlignment=Enum.TextXAlignment.Left
+    },content)
+end
+
+local function Label(txt)
+    return New("TextLabel",{
+        Size=UDim2.new(1,-5,0,29),
+        BackgroundColor3=Color3.fromRGB(24,32,45),
+        BorderSizePixel=0,
+        Text="  "..tostring(txt),
+        TextColor3=Color3.fromRGB(220,230,240),
+        Font=Enum.Font.Gotham,
+        TextSize=12,
+        TextXAlignment=Enum.TextXAlignment.Left
+    },content)
+end
+
+local function Button(txt,callback)
+    local b=New("TextButton",{
+        Size=UDim2.new(1,-5,0,34),
+        BackgroundColor3=BUTTON,
+        BorderSizePixel=0,
+        Text=txt,
+        TextColor3=Color3.fromRGB(230,245,255),
+        Font=Enum.Font.GothamSemibold,
+        TextSize=12
+    },content)
+    New("UICorner",{CornerRadius=UDim.new(0,6)},b)
+    Connect(b.MouseButton1Click,callback)
+    return b
+end
+
+local function Input(placeholder,default,callback)
+    local box=New("TextBox",{
+        Size=UDim2.new(1,-5,0,34),
+        BackgroundColor3=Color3.fromRGB(24,32,45),
+        BorderSizePixel=0,
+        PlaceholderText=placeholder,
+        Text=tostring(default or ""),
+        TextColor3=Color3.new(1,1,1),
+        PlaceholderColor3=Color3.fromRGB(130,145,160),
+        Font=Enum.Font.Gotham,
+        TextSize=12,
+        ClearTextOnFocus=false
+    },content)
+    New("UICorner",{CornerRadius=UDim.new(0,6)},box)
+    Connect(box.FocusLost,function()
+        callback(box.Text)
+    end)
+    return box
+end
+
+-- ESP
+
+local function RemoveESP(player)
+    local objects=espObjects[player]
+    if objects then
+        for _,obj in ipairs(objects) do
+            if obj then pcall(function() obj:Destroy() end) end
+        end
+        espObjects[player]=nil
+    end
+end
+
+local function AddESP(player)
+    if player==LP or not State.ESP or not alive then return end
+    RemoveESP(player)
+
+    local char=player.Character
+    if not char then return end
+
+    local highlight=Instance.new("Highlight")
+    highlight.Name="ZR_PlayerESP"
+    highlight.Adornee=char
+    highlight.FillColor=State.ESPColor
+    highlight.OutlineColor=State.ESPColor
+    highlight.FillTransparency=0.78
+    highlight.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.Parent=char
+
+    local billboard
+    local head=char:FindFirstChild("Head")
+    if head then
+        billboard=Instance.new("BillboardGui")
+        billboard.Name="ZR_PlayerInfo"
+        billboard.Adornee=head
+        billboard.Size=UDim2.fromOffset(180,38)
+        billboard.StudsOffset=Vector3.new(0,2.5,0)
+        billboard.AlwaysOnTop=true
+        billboard.Parent=gui
+
+        New("TextLabel",{
+            Name="Info",
+            Size=UDim2.fromScale(1,1),
+            BackgroundTransparency=1,
+            Text=player.Name,
+            TextColor3=State.ESPColor,
+            TextStrokeTransparency=0.25,
+            Font=Enum.Font.GothamBold,
+            TextSize=12
+        },billboard)
+    end
+
+    espObjects[player]={highlight,billboard}
+end
+
+local function RefreshESP()
+    for player in pairs(espObjects) do RemoveESP(player) end
+    if State.ESP then
+        for _,player in ipairs(Players:GetPlayers()) do
+            AddESP(player)
+        end
+    end
+end
+
+Connect(Players.PlayerAdded,function(player)
+    Connect(player.CharacterAdded,function()
+        task.wait(1)
+        if alive then AddESP(player) end
+    end)
+end)
+
+for _,player in ipairs(Players:GetPlayers()) do
+    if player~=LP then
+        Connect(player.CharacterAdded,function()
+            task.wait(1)
+            if alive then AddESP(player) end
+        end)
+    end
+end
+Connect(Players.PlayerRemoving,RemoveESP)
+
+-- AIM VISUAL
+
+local fovCircle=New("Frame",{
+    Name="ZR_FOV",
+    Size=UDim2.fromOffset(State.FOV*2,State.FOV*2),
+    AnchorPoint=Vector2.new(0.5,0.5),
+    Position=UDim2.fromScale(0.5,0.5),
+    BackgroundTransparency=1,
+    Visible=false
+},gui)
+New("UICorner",{CornerRadius=UDim.new(1,0)},fovCircle)
+New("UIStroke",{Color=CYAN,Thickness=1.5},fovCircle)
+
+local targetLabel=New("TextLabel",{
+    Size=UDim2.fromOffset(280,28),
+    Position=UDim2.new(0.5,-140,0,12),
+    BackgroundColor3=DARK,
+    BackgroundTransparency=0.15,
+    Text="HEAD TARGET: OFF",
+    TextColor3=CYAN,
+    Font=Enum.Font.GothamBold,
+    TextSize=12,
+    Visible=false
+},gui)
+New("UICorner",{CornerRadius=UDim.new(0,6)},targetLabel)
+
+local headMarker=New("BillboardGui",{
+    Name="ZR_HeadMarker",
+    Size=UDim2.fromOffset(28,28),
+    AlwaysOnTop=true,
+    Enabled=false
+},gui)
+
+New("TextLabel",{
+    Size=UDim2.fromScale(1,1),
+    BackgroundTransparency=1,
+    Text="◎",
+    TextColor3=CYAN,
+    TextStrokeTransparency=0,
+    Font=Enum.Font.GothamBold,
+    TextSize=25
+},headMarker)
+
+local selectedTarget=nil
+
+-- CAR TELEMETRY
+
+local currentCarName=nil
+local currentCarModel=nil
+local currentSeat=nil
+local previousSpeed=nil
+local previousTime=nil
+
+local vehicleLabel=New("TextLabel",{
+    Size=UDim2.fromOffset(300,38),
+    Position=UDim2.new(1,-315,1,-52),
+    BackgroundColor3=Color3.fromRGB(12,20,30),
+    Text="VEHICLE: --",
+    TextColor3=CYAN,
+    Font=Enum.Font.GothamBold,
+    TextSize=12,
+    Visible=false
+},gui)
+New("UICorner",{CornerRadius=UDim.new(0,6)},vehicleLabel)
+
+local function FindVehicleModel(seat)
+    if not seat or not seat:IsA("VehicleSeat") then return nil end
+
+    local node=seat.Parent
+    local model=nil
+    local found=false
+
+    for _=1,15 do
+        if not node then break end
+        if node:IsA("Model") and not model then model=node end
+        if node.Name=="Cars" then
+            found=true
+            break
+        end
+        node=node.Parent
+    end
+
+    return found and model or nil
+end
+
+local function GetSpeed(seat)
+    local ok,velocity=pcall(function()
+        return seat.AssemblyLinearVelocity.Magnitude
+    end)
+    if not ok then return 0 end
+    return velocity*1.008
+end
+
+local function ResetRun()
+    State.Measuring=false
+    State.MeasureStart=nil
+    State.Time60=nil
+    State.Time100=nil
+    State.AccelValue=0
+    previousSpeed=nil
+    previousTime=nil
+end
+
+local function BeginMeasurement()
+    if not currentSeat or not currentCarName then
+        warn("Сначала сядь в машину")
+        return false
+    end
+
+    local speed=GetSpeed(currentSeat)
+    if speed>3 then
+        warn("Останови машину перед замером")
+        return false
+    end
+
+    ResetRun()
+    State.Measuring=true
+    State.MeasureStart=os.clock()
+    previousSpeed=speed/3.6
+    previousTime=os.clock()
+    return true
+end
+
+local function FinishMeasurement()
+    if not State.Measuring then return end
+    State.Measuring=false
+
+    local stats=currentCarName and CarStats[currentCarName]
+    if stats then
+        if State.Time60 then stats.Time60=State.Time60 end
+        if State.Time100 then stats.Time100=State.Time100 end
+        stats.Accel=State.AccelValue
+        stats.Runs=stats.Runs+1
+    end
+end
+
+local function UpdateCarMeasurement(speed)
+    if not currentCarName then return end
+    local stats=CarStats[currentCarName]
+    if not stats then return end
+
+    stats.Max=math.max(stats.Max,speed)
+    if not State.Measuring or not State.MeasureStart then return end
+
+    local now=os.clock()
+    local elapsed=now-State.MeasureStart
+
+    if speed>=60 and not State.Time60 then State.Time60=elapsed end
+    if speed>=100 and not State.Time100 then State.Time100=elapsed end
+
+    local speedMS=speed/3.6
+    if previousSpeed and previousTime then
+        local dt=now-previousTime
+        if dt>0 then
+            State.AccelValue=(speedMS-previousSpeed)/dt
+        end
+    end
+
+    previousSpeed=speedMS
+    previousTime=now
+
+    if State.Time60 and State.Time100 then
+        FinishMeasurement()
+    end
+end
+
+-- MUSIC
+
+local music=SoundService:FindFirstChild("ZR_MusicPlayer")
+if music then music:Destroy() end
+
+music=Instance.new("Sound")
+music.Name="ZR_MusicPlayer"
+music.Volume=0.5
+music.Looped=true
+music.Parent=SoundService
+
+-- REDUX UI
+
+local function ReduxPage()
+    Section("REDUX VISUAL PRESETS")
+    Label("Текущий пресет: "..CurrentRedux)
+
+    Button("ORIGINAL - RESTORE",function()
+        SetRedux("ORIGINAL")
+        SetPage("REDUX")
+    end)
+
+    for name in pairs(ReduxPresets) do
+        Button(name,function()
+            SetRedux(name)
+            SetPage("REDUX")
+        end)
+    end
+
+    Section("CUSTOM REDUX EDITOR")
+
+    Input("Time of day 0-24",Lighting.ClockTime,function(v)
+        local n=tonumber(v)
+        if n then
+            Lighting.ClockTime=math.clamp(n,0,24)
+            CurrentRedux="CUSTOM"
+        end
+    end)
+
+    Input("Brightness 0-10",Lighting.Brightness,function(v)
+        local n=tonumber(v)
+        if n then
+            Lighting.Brightness=math.clamp(n,0,10)
+            CurrentRedux="CUSTOM"
+        end
+    end)
+
+    Input("Exposure -5 to 5",Lighting.ExposureCompensation,function(v)
+        local n=tonumber(v)
+        if n then
+            Lighting.ExposureCompensation=math.clamp(n,-5,5)
+            CurrentRedux="CUSTOM"
+        end
+    end)
+
+    Input("Contrast -1 to 1",0,function(v)
+        local n=tonumber(v)
+        if n then
+            local _,color=GetReduxEffects()
+            color.Contrast=math.clamp(n,-1,1)
+            color.Enabled=true
+            CurrentRedux="CUSTOM"
+        end
+    end)
+
+    Input("Saturation -1 to 1",0,function(v)
+        local n=tonumber(v)
+        if n then
+            local _,color=GetReduxEffects()
+            color.Saturation=math.clamp(n,-1,1)
+            color.Enabled=true
+            CurrentRedux="CUSTOM"
+        end
+    end)
+
+    Input("Bloom 0-5",0.2,function(v)
+        local n=tonumber(v)
+        if n then
+            local bloom=GetReduxEffects()
+            bloom.Enabled=n>0
+            bloom.Intensity=math.clamp(n,0,5)
+            CurrentRedux="CUSTOM"
+        end
+    end)
+
+    Input("Sun Rays 0-1",0.1,function(v)
+        local n=tonumber(v)
+        if n then
+            local _,_,rays=GetReduxEffects()
+            rays.Enabled=n>0
+            rays.Intensity=math.clamp(n,0,1)
+            CurrentRedux="CUSTOM"
+        end
+    end)
+
+    Input("Fog distance",100000,function(v)
+        local n=tonumber(v)
+        if n then
+            Lighting.FogEnd=math.clamp(n,0,100000)
+            CurrentRedux="CUSTOM"
+        end
+    end)
+
+    Input("Atmosphere density 0-1",0.2,function(v)
+        local n=tonumber(v)
+        if n then
+            local _,_,_,atmosphere=GetReduxEffects()
+            atmosphere.Density=math.clamp(n,0,1)
+            CurrentRedux="CUSTOM"
+        end
+    end)
+
+    Button("SAVE CURRENT CUSTOM REDUX",function()
+        local nameBox=Input("Name for your Redux","MY REDUX",function(name)
+            if SaveCustomRedux(name) then
+                Label("Сохранено: "..name)
+            end
+        end)
+    end)
+
+    Section("SAVED CUSTOM PRESETS")
+    for name in pairs(CustomRedux) do
+        Button("LOAD: "..name,function()
+            SetRedux(name)
+            SetPage("REDUX")
+        end)
+    end
+
+    Button("RESET ALL VISUALS",function()
+        ResetRedux()
+        SetPage("REDUX")
+    end)
+
+    Label("Настройки графики действуют локально")
+    Label("Сохранённые пресеты хранятся до перезапуска")
+end
+
+-- PAGES
+
+local function SetPage(name)
+    currentPage=name
+    ClearPage()
+
+    if name=="ESP" then
+        Section("PLAYER ESP")
+
+        Button("PLAYER ESP: "..(State.ESP and "ON" or "OFF"),function()
+            State.ESP=not State.ESP
+            RefreshESP()
+            SetPage("ESP")
+        end)
+
+        Button("NAMES: "..(State.Names and "ON" or "OFF"),function()
+            State.Names=not State.Names
+            SetPage("ESP")
+        end)
+
+        Button("DISTANCE: "..(State.Distance and "ON" or "OFF"),function()
+            State.Distance=not State.Distance
+            SetPage("ESP")
+        end)
+
+        Button("COLOR: NEXT",function()
+            if State.ESPColor==CYAN then
+                State.ESPColor=Color3.fromRGB(180,80,255)
+            elseif State.ESPColor==Color3.fromRGB(180,80,255) then
+                State.ESPColor=Color3.fromRGB(255,65,75)
+            else
+                State.ESPColor=CYAN
+            end
+            RefreshESP()
+            SetPage("ESP")
+        end)
+
+        Label("ESP отображается локально")
+
+    elseif name=="AIM" then
+        Section("HEAD TARGET VISUAL")
+
+        Button("HEAD TARGET: "..(State.AimVisual and "ON" or "OFF"),function()
+            State.AimVisual=not State.AimVisual
+            fovCircle.Visible=State.AimVisual
+            targetLabel.Visible=State.AimVisual
+            headMarker.Enabled=State.AimVisual
+            if not State.AimVisual then
+                selectedTarget=nil
+                headMarker.Adornee=nil
+            end
+            SetPage("AIM")
+        end)
+
+        Input("FOV radius 40-400",State.FOV,function(v)
+            local n=tonumber(v)
+            if n then
+                State.FOV=math.clamp(n,40,400)
+                fovCircle.Size=UDim2.fromOffset(State.FOV*2,State.FOV*2)
+            end
+        end)
+
+        Button("CLEAR TARGET",function()
+            selectedTarget=nil
+            headMarker.Adornee=nil
+            targetLabel.Text="HEAD TARGET: NONE"
+        end)
+
+        Label("Маркер следует за ближайшей видимой головой")
+
+    elseif name=="CAR TUNING" then
+        Section("CAR DETECTION")
+        Label("Статус: "..(currentSeat and "МАШИНА НАЙДЕНА" or "НЕ СИДИШЬ В МАШИНЕ"))
+        Label("Модель в игре: "..(currentCarModel and currentCarModel.Name or "--"))
+        Label("Выбранная марка: "..State.SelectedCar)
+
+        Button("START 0-60 / 0-100 TEST",function()
+            if BeginMeasurement() then SetPage("CAR TUNING") end
+        end)
+
+        Button("STOP TEST",function()
+            FinishMeasurement()
+            SetPage("CAR TUNING")
+        end)
+
+        Button("RESET CURRENT TEST",function()
+            ResetRun()
+            SetPage("CAR TUNING")
+        end)
+
+        local stats=CarStats[State.SelectedCar]
+        if stats then
+            Label("MAX SPEED: "..string.format("%.1f km/h",stats.Max))
+            Label("0-60: "..(stats.Time60 and string.format("%.2f sec",stats.Time60) or "--"))
+            Label("0-100: "..(stats.Time100 and string.format("%.2f sec",stats.Time100) or "--"))
+            Label("ACCELERATION: "..string.format("%.2f m/s²",stats.Accel))
+            Label("TEST RUNS: "..stats.Runs)
+        end
+
+        Label("Замер: "..(State.Measuring and "ИДЁТ" or "НЕ АКТИВЕН"))
+        Section("CHOOSE YOUR CAR")
+
+        for _,carName in ipairs(CarNames) do
+            Button((State.SelectedCar==carName and "✓ " or "")..carName,function()
+                State.SelectedCar=carName
+                if currentSeat then currentCarName=carName end
+                SetPage("CAR TUNING")
+            end)
+        end
+
+        Label("Марка выбирается вручную")
+        Label("Скорость и разгон измеряются локально")
+        Label("Серверная физика автомобиля не меняется")
+
+    elseif name=="VEHICLE" then
+        Section("VEHICLE INFO")
+        Label("Скорость отображается справа снизу")
+        Label("Текущая модель: "..(currentCarModel and currentCarModel.Name or "--"))
+        Label("Выбранная марка: "..State.SelectedCar)
+        Button("OPEN CAR TUNING",function()
+            SetPage("CAR TUNING")
+        end)
+
+    elseif name=="PLAYER" then
+        Section("PLAYER SETTINGS")
+
+        Input("WalkSpeed (обычно 16)",16,function(v)
+            local n=tonumber(v)
+            local hum=LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+            if n and hum then
+                pcall(function() hum.WalkSpeed=math.clamp(n,0,100) end)
+            end
+        end)
+
+        Input("JumpPower (обычно 50)",50,function(v)
+            local n=tonumber(v)
+            local hum=LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+            if n and hum then
+                pcall(function()
+                    hum.UseJumpPower=true
+                    hum.JumpPower=math.clamp(n,0,150)
+                end)
+            end
+        end)
+
+        Label("Локальные настройки; сервер может их сбросить")
+
+    elseif name=="MUSIC" then
+        Section("LOCAL MUSIC PLAYER")
+
+        Input("Audio ID","",function(v)
+            local id=v:match("%d+")
+            if id then
+                music:Stop()
+                music.SoundId="rbxassetid://"..id
+                music:Play()
+
+                task.spawn(function()
+                    local deadline=os.clock()+15
+                    while alive and not music.IsLoaded and os.clock()<deadline do
+                        task.wait(0.2)
+                    end
+                    if alive and not music.IsLoaded then
+                        warn("Audio не загрузилось: проверь разрешения")
+                    end
+                end)
+            end
+        end)
+
+        Button("PLAY / RESUME",function()
+            if music.SoundId~="" then music:Resume() end
+        end)
+        Button("PAUSE",function() music:Pause() end)
+        Button("STOP",function() music:Stop() end)
+
+        Input("Volume 0-100",50,function(v)
+            local n=tonumber(v)
+            if n then music.Volume=math.clamp(n,0,100)/100 end
+        end)
+
+        Label("Музыка слышна только тебе")
+
+    elseif name=="REDUX" then
+        ReduxPage()
+
+    elseif name=="INFO" then
+        Section("SYSTEM INFO")
+        Label("ZARECHENSK RP HUB V7")
+        Label("RightShift - открыть / закрыть")
+        Label("30 моделей автомобилей")
+        Label("14 Redux presets + CUSTOM")
+        Label("UNLOAD - выгрузить скрипт")
+    end
+end
+
+-- NAVIGATION
+
+local tabs={
+    "ESP","AIM","CAR TUNING","VEHICLE",
+    "PLAYER","MUSIC","REDUX","INFO"
+}
+
+for i,name in ipairs(tabs) do
+    local b=New("TextButton",{
+        Size=UDim2.new(1,-12,0,38),
+        Position=UDim2.fromOffset(6,8+(i-1)*44),
+        BackgroundColor3=BUTTON,
+        BorderSizePixel=0,
+        Text=name,
+        TextColor3=Color3.fromRGB(220,240,250),
+        Font=Enum.Font.GothamBold,
+        TextSize=10
+    },sidebar)
+
+    New("UICorner",{CornerRadius=UDim.new(0,6)},b)
+    Connect(b.MouseButton1Click,function()
+        SetPage(name)
+    end)
+end
+
+-- WINDOW DRAG
+
+do
+    local dragging=false
+    local dragStart
+    local startPos
+
+    Connect(top.InputBegan,function(input)
+        if input.UserInputType==Enum.UserInputType.MouseButton1 then
+            dragging=true
+            dragStart=input.Position
+            startPos=main.Position
+        end
+    end)
+
+    Connect(UIS.InputChanged,function(input)
+        if dragging and input.UserInputType==Enum.UserInputType.MouseMovement then
+            local delta=input.Position-dragStart
+            main.Position=UDim2.new(
+                startPos.X.Scale,startPos.X.Offset+delta.X,
+                startPos.Y.Scale,startPos.Y.Offset+delta.Y
+            )
+        end
+    end)
+
+    Connect(UIS.InputEnded,function(input)
+        if input.UserInputType==Enum.UserInputType.MouseButton1 then
+            dragging=false
+        end
+    end)
+end
+
+-- UNLOAD
+
+local function Unload()
+    if not alive then return end
+    alive=false
+
+    for _,c in ipairs(connections) do
+        pcall(function() c:Disconnect() end)
+    end
+
+    for player in pairs(espObjects) do
+        RemoveESP(player)
+    end
+
+    pcall(ResetRedux)
+
+    pcall(function()
+        music:Stop()
+        music:Destroy()
+    end)
+
+    pcall(function() gui:Destroy() end)
+
+    _G.ZR_HubUnload=nil
+end
+
+_G.ZR_HubUnload=Unload
+
+Connect(unloadButton.MouseButton1Click,Unload)
+Connect(hideButton.MouseButton1Click,function()
+    main.Visible=false
+end)
+
+Connect(UIS.InputBegan,function(input,processed)
+    if not processed and input.KeyCode==Enum.KeyCode.RightShift then
+        main.Visible=not main.Visible
+    end
+end)
+
+-- LIVE UPDATE
+
+local updateClock=0
+
+SetPage("ESP")
+RefreshESP()
+
+Connect(RunService.Heartbeat,function(dt)
+    if not alive then return end
+
+    updateClock=updateClock+dt
+    if updateClock<0.1 then return end
+    updateClock=0
+
+    local camera=workspace.CurrentCamera
+    local char=LP.Character
+    local hum=char and char:FindFirstChildOfClass("Humanoid")
+    local root=char and char:FindFirstChild("HumanoidRootPart")
+
+    -- ESP
+    if State.ESP and root then
+        for player,objects in pairs(espObjects) do
+            local targetChar=player.Character
+            local targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+            local billboard=objects[2]
+
+            if targetRoot and billboard then
+                local label=billboard:FindFirstChild("Info")
+                if label then
+                    local distance=math.floor((root.Position-targetRoot.Position).Magnitude)
+                    local text=""
+                    if State.Names then text=player.Name end
+                    if State.Distance then
+                        if text~="" then text=text.." | " end
+                        text=text..distance.."m"
+                    end
+                    label.Text=text
+                    label.TextColor3=State.ESPColor
+                end
+            end
+        end
+    end
+
+    -- HEAD TARGET VISUAL
+    if State.AimVisual and camera then
+        local center=camera.ViewportSize/2
+        local bestPlayer=nil
+        local bestHead=nil
+        local bestDistance=State.FOV
+
+        for _,player in ipairs(Players:GetPlayers()) do
+            if player~=LP then
+                local targetChar=player.Character
+                local head=targetChar and targetChar:FindFirstChild("Head")
+                local targetHum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+
+                if head and targetHum and targetHum.Health>0 then
+                    local pos,visible=camera:WorldToViewportPoint(head.Position)
+                    if visible and pos.Z>0 then
+                        local dist=(Vector2.new(pos.X,pos.Y)-center).Magnitude
+                        if dist<bestDistance then
+                            bestDistance=dist
+                            bestPlayer=player
+                            bestHead=head
+                        end
+                    end
+                end
+            end
+        end
+
+        selectedTarget=bestPlayer
+
+        if bestPlayer and bestHead then
+            headMarker.Adornee=bestHead
+            headMarker.Enabled=true
+            targetLabel.Text="HEAD TARGET: "..bestPlayer.Name
+        else
+            headMarker.Adornee=nil
+            headMarker.Enabled=false
+            targetLabel.Text="HEAD TARGET: NONE"
+        end
+    else
+        headMarker.Enabled=false
+    end
+
+    -- VEHICLE DETECTION
+    local seat=hum and hum.SeatPart
+    local model=seat and FindVehicleModel(seat)
+
+    if seat and seat:IsA("VehicleSeat") and model then
+        currentSeat=seat
+        currentCarModel=model
+        currentCarName=State.SelectedCar
+
+        local speed=GetSpeed(seat)
+        vehicleLabel.Visible=true
+        vehicleLabel.Text=string.format(
+            "%s | %s | %.0f km/h",
+            tostring(currentCarName),
+            tostring(model.Name),
+            speed
+        )
+
+        UpdateCarMeasurement(speed)
+    else
+        if State.Measuring then FinishMeasurement() end
+        currentSeat=nil
+        currentCarModel=nil
+        currentCarName=nil
+        vehicleLabel.Visible=false
+    end
+end)
+
+print("ZARECHENSK RP HUB V7 CYAN REDUX loaded")
